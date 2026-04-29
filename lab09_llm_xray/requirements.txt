@@ -1,0 +1,13 @@
+torch
+torchvision
+transformers
+accelerate
+bitsandbytes
+rouge-score
+bert-score
+evaluate
+pandas
+pillow
+matplotlib
+tqdm
+ollama
