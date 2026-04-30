@@ -1,4 +1,5 @@
 import ollama
+import torch
 
 # ─────────────────────────────────────────────
 # PROMPT DESIGN
@@ -28,7 +29,7 @@ Patient context: Adult patient
 Please generate a complete radiology report with FINDINGS and IMPRESSION sections."""
 
 def generate_report_llama(findings_list):
-    """Generate report using LLaMA 3.1 8B via Ollama."""
+    """Generate report using LLaMA 3.1 8B via Ollama (Zero-Shot)."""
     try:
         response = ollama.chat(
             model='llama3.1:8b',
@@ -45,6 +46,70 @@ def generate_report_llama(findings_list):
     except Exception as e:
         print(f"Error querying Ollama: {e}")
         return "FINDINGS: API Error\nIMPRESSION: API Error"
+
+# ─────────────────────────────────────────────
+# QLORA INFERENCE
+# ─────────────────────────────────────────────
+
+def load_qlora_model(adapter_path="./results/qlora_adapter", base_model_name="meta-llama/Meta-Llama-3.1-8B-Instruct"):
+    """Loads the base model in 4-bit and applies the trained LoRA adapter."""
+    from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
+    from peft import PeftModel
+    import os
+    
+    if not os.path.exists(adapter_path):
+        print(f"Adapter not found at {adapter_path}. Please run train_qlora.py first.")
+        return None, None
+        
+    print("Loading base model in 4-bit and applying QLoRA adapter...")
+    tokenizer = AutoTokenizer.from_pretrained(base_model_name)
+    
+    bnb_config = BitsAndBytesConfig(
+        load_in_4bit=True,
+        bnb_4bit_use_double_quant=True,
+        bnb_4bit_quant_type="nf4",
+        bnb_4bit_compute_dtype=torch.float16
+    )
+    
+    base_model = AutoModelForCausalLM.from_pretrained(
+        base_model_name,
+        quantization_config=bnb_config,
+        device_map="auto"
+    )
+    
+    model = PeftModel.from_pretrained(base_model, adapter_path)
+    model.eval()
+    
+    return model, tokenizer
+
+def generate_report_qlora(findings_list, model, tokenizer):
+    """Generate report using the fine-tuned QLoRA model."""
+    if model is None or tokenizer is None:
+        return "FINDINGS: Model Not Loaded\nIMPRESSION: Model Not Loaded"
+        
+    user_prompt = build_user_prompt(findings_list)
+    
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": user_prompt}
+    ]
+    
+    inputs = tokenizer.apply_chat_template(messages, add_generation_prompt=True, return_tensors="pt").to(model.device)
+    
+    with torch.no_grad():
+        outputs = model.generate(
+            inputs, 
+            max_new_tokens=300, 
+            temperature=0.3, 
+            top_p=0.9,
+            do_sample=True,
+            pad_token_id=tokenizer.eos_token_id
+        )
+    
+    # Extract only the generated assistant response
+    response_ids = outputs[0][inputs.shape[-1]:]
+    response = tokenizer.decode(response_ids, skip_special_tokens=True)
+    return response
 
 if __name__ == "__main__":
     dummy_findings = [('Cardiomegaly', 0.72), ('Effusion', 0.45)]

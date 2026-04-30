@@ -20,9 +20,8 @@ def evaluate_bertscore(predictions, references):
                            verbose=False)
     return F1.tolist()
 
-def run_full_evaluation(test_df, model, llama_fn, template_fn, raw_fn):
-    """Run all three systems and evaluate."""
-    # Local imports to avoid circular dependency
+def run_full_evaluation(test_df, model, llama_fn, template_fn, raw_fn, qlora_fn=None):
+    """Run all systems and evaluate."""
     from data_loader import load_image
     from cnn_inference import get_top_findings
     
@@ -37,13 +36,18 @@ def run_full_evaluation(test_df, model, llama_fn, template_fn, raw_fn):
         template_report = template_fn(findings)
         raw_report      = raw_fn(findings)
         
-        results.append({
+        row_res = {
             'uid': row['uid'],
             'ground_truth': ground_truth,
             'llama_report': llama_report,
             'template_report': template_report,
             'raw_report': raw_report,
-        })
+        }
+        
+        if qlora_fn:
+            row_res['qlora_report'] = qlora_fn(findings)
+            
+        results.append(row_res)
     
     results_df = pd.DataFrame(results)
     
@@ -51,10 +55,16 @@ def run_full_evaluation(test_df, model, llama_fn, template_fn, raw_fn):
         print("No evaluation results to display.")
         return results_df
         
+    systems_to_eval = [
+        ('Template (Baseline A)', 'template_report'),
+        ('Raw Labels (Baseline B)', 'raw_report'),
+        ('LLaMA 3.1 8B (Zero-Shot)', 'llama_report')
+    ]
+    if qlora_fn:
+        systems_to_eval.append(('LLaMA 3.1 8B (QLoRA)', 'qlora_report'))
+        
     # Compute metrics
-    for system, col in [('LLaMA 3.1 8B', 'llama_report'),
-                         ('Template (Baseline A)', 'template_report'),
-                         ('Raw Labels (Baseline B)', 'raw_report')]:
+    for system, col in systems_to_eval:
         preds = results_df[col].tolist()
         refs  = results_df['ground_truth'].tolist()
         

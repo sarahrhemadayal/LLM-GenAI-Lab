@@ -27,12 +27,17 @@ def load_and_prepare_data(base_path='./data'):
     merged = merged.dropna(subset=['findings', 'impression'])
 
     # Sample 50 for evaluation
-    test_df = merged.sample(50, random_state=42).reset_index(drop=True)
+    test_idx = merged.sample(50, random_state=42).index
+    test_df = merged.loc[test_idx].reset_index(drop=True)
+    train_df = merged.drop(test_idx).reset_index(drop=True)
     
     test_samples_path = os.path.join(base_path, 'test_samples.csv')
+    train_samples_path = os.path.join(base_path, 'train_samples.csv')
     test_df.to_csv(test_samples_path, index=False)
+    train_df.to_csv(train_samples_path, index=False)
     print(f"Test set: {len(test_df)} samples")
-    return test_df
+    print(f"Train set: {len(train_df)} samples")
+    return train_df, test_df
 
 # Image transform for DenseNet
 transform = transforms.Compose([
